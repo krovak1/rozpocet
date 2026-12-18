@@ -1,0 +1,18 @@
+# osobni data - nikdy do GitHubu
+*.db
+*.db-wal
+*.db-shm
+zalohy/
+chyby.log
+rozpocet_complete_final.html
+*.xlsx
+
+# build
+.venv/
+dist/
+build/
+pkg/
+release/
+*.spec
+__pycache__/
+*.pyc
