@@ -13,8 +13,8 @@ Pro nainstalovanou verzi ji zkopíruj do `~/.local/share/rozpocet/`. Bez databá
 Další Excel sešity ve stejném formátu jdou nahrát v Nastavení → Import a export → Excel.
 
 ## Balení a vydání
-- **Linux:** `bash build_linux.sh` sestaví `dist/Rozpocet` a vyrobí v `release/` balíčky `.deb`, `.rpm`, `.pkg.tar.zst` (Arch/Manjaro; `makepkg`, jinak ruční sestavení – potřebuje `zstd`) a archiv `-linux-x86_64.tar.gz` (rozbalit např. v Ark, `install.sh` nainstaluje program jen pro uživatele).
-  Samotné balení z hotového binárku: `bash package_linux.sh [verze] [pre]`. Potřebuje `rpm-build` a `dpkg`: `sudo dnf install rpm-build dpkg`.
+- **Linux:** `bash build_linux.sh` sestaví `dist/Rozpocet` a vyrobí v `release/` balíčky `.deb`, `.rpm`, `.pkg.tar.zst` (Arch/Manjaro) a archiv `-linux-x86_64.tar.gz` (rozbalit např. v Ark, `install.sh` nainstaluje program jen pro uživatele).
+  Samotné balení z hotového binárku: `bash package_linux.sh [verze] [pre]`. Nic dalšího není potřeba, balíčky umí složit `balicky.py` jen s Pythonem (když je `rpmbuild`, rpm udělá ten).
 - **Windows:** `build_windows.bat` sestaví `dist\Rozpocet.exe`, přenosnou kopii a **instalátor NSIS** `release\Rozpocet-<verze>-setup.exe` (potřebuje [NSIS](https://nsis.sourceforge.io)).
   Instalátor se instaluje bez administrátora do `%LOCALAPPDATA%\Programs\Rozpocet`; odinstalace databázi nesmaže.
 - **GitHub:** `vydat_github.bat` (Windows) nebo `vydat_github.sh` (Linux) – commit, tag `v1.0.1` a release se všemi soubory ze složky `release/` a `SHA256SUMS.txt`.

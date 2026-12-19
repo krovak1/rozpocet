@@ -26,6 +26,7 @@
 - PDF roku: ikony nepřekrývají částky; hlavička tabulky nezůstane sama dole na stránce.
 
 **Vydávání**
+- Deb, rpm i balíček pro Arch/Manjaro se vyrobí i bez `dpkg`, `rpm-build`, `makepkg` a `zstd` (dřív se chybějící přeskočily).
 - `vydat_github` nahraje jen soubory aktuální verze a funguje i ze složky rozbalené ze zipu (naváže na historii na GitHubu).
 - 34 testů (dřív 20).
 

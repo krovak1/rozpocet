@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rozpocet -> GitHub: commit, tag a release (deb, rpm, tar.gz, exe/NSIS). Potrebuje git a gh (https://cli.github.com).
-# Do slozky release/ dej: *.deb *.rpm *.pkg.tar.zst *-linux-x86_64.tar.gz *-setup.exe [*-windows-x64.exe]
+# Do slozky release/ dej: *.deb *.rpm *.pkg.tar.* *-linux-x86_64.tar.gz *-setup.exe [*-windows-x64.exe]
 # Pouziti: REPO=uzivatel/rozpocet bash vydat_github.sh [verze] [private|public]
 set -e
 cd "$(dirname "$0")"
@@ -20,7 +20,7 @@ need() {  # vzor popis povinne
 echo "Soubory verze $VERSION ve slozce release/ (starsi verze se nenahravaji):"
 need "release/rozpocet_$VERSION*.deb" "deb" 1
 need "release/rozpocet-$VERSION-*.rpm" "rpm" 1
-need "release/rozpocet-$VERSION*.pkg.tar.zst" "pkg.tar.zst - Arch, Manjaro" 1
+need "release/rozpocet-$VERSION*.pkg.tar.*" "pkg.tar - Arch, Manjaro" 1
 need "release/rozpocet-$VERSION*linux-x86_64.tar.gz" "tar.gz pro Ark" 1
 need "release/Rozpocet-$VERSION*-setup.exe" "exe instalator (NSIS)" 1
 need "release/Rozpocet-$VERSION*windows-x64.exe" "exe prenosna verze" 0

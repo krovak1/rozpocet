@@ -3,7 +3,7 @@ rem ============================================================
 rem  Rozpocet -> GitHub: commit, tag a release (deb, rpm, tar.gz, exe/NSIS)
 rem  Potrebuje: git, GitHub CLI (gh)  https://cli.github.com
 rem  Pred spustenim dej hotove soubory do slozky release\ :
-rem    *.deb  *.rpm  *.pkg.tar.zst  *-linux-x86_64.tar.gz   (z Linuxu: bash build_linux.sh)
+rem    *.deb  *.rpm  *.pkg.tar.*  *-linux-x86_64.tar.gz   (z Linuxu: bash build_linux.sh)
 rem    *-setup.exe  *-windows-x64.exe        (z Windows: build_windows.bat)
 rem ============================================================
 setlocal EnableExtensions EnableDelayedExpansion
@@ -50,7 +50,7 @@ set "ASSETS="
 set "MISSING="
 call :najdi "release\rozpocet_%VERSION%*.deb" "deb - Debian, Ubuntu" 1
 call :najdi "release\rozpocet-%VERSION%-*.rpm" "rpm - Fedora, openSUSE" 1
-call :najdi "release\rozpocet-%VERSION%*.pkg.tar.zst" "pkg.tar.zst - Arch, Manjaro" 1
+call :najdi "release\rozpocet-%VERSION%*.pkg.tar.*" "pkg.tar - Arch, Manjaro" 1
 call :najdi "release\rozpocet-%VERSION%*linux-x86_64.tar.gz" "tar.gz pro Ark" 1
 call :najdi "release\Rozpocet-%VERSION%*-setup.exe" "exe instalator NSIS" 1
 call :najdi "release\Rozpocet-%VERSION%*windows-x64.exe" "exe prenosna verze" 0

@@ -29,17 +29,13 @@ EOF
 DESC="Rozpocet - sprava prijmu a vydaju (roky, mesice, kategorie, PDF export, zalohy)."
 
 # ---------- DEB
-if command -v dpkg-deb >/dev/null 2>&1; then
-  P=pkg/deb; mkdir -p $P/DEBIAN $P/usr/bin $P/usr/share/applications $P/usr/share/icons/hicolor/256x256/apps
-  install -m755 "$BIN" $P/usr/bin/rozpocet
-  install -m644 pkg/rozpocet.desktop $P/usr/share/applications/rozpocet.desktop
-  install -m644 pkg/icon256.png $P/usr/share/icons/hicolor/256x256/apps/rozpocet.png
-  printf 'Package: rozpocet\nVersion: %s\nSection: utils\nPriority: optional\nArchitecture: amd64\nMaintainer: Marek Chromy <marek.chromy@hornbach.com>\nDescription: %s\n Databaze se uklada do ~/.local/share/rozpocet (po instalaci do /usr/bin nelze zapisovat vedle programu).\n' "$DEBV" "$DESC" > $P/DEBIAN/control
-  dpkg-deb --build --root-owner-group $P "$OUT/rozpocet_${DEBV}_amd64.deb" >/dev/null
-  echo "OK deb: $OUT/rozpocet_${DEBV}_amd64.deb"
-else
-  echo "!! dpkg-deb neni nainstalovan - deb se nevyrobil (Fedora: sudo dnf install dpkg)"
-fi
+P=pkg/deb; mkdir -p pkg/meta $P/usr/bin $P/usr/share/applications $P/usr/share/icons/hicolor/256x256/apps
+install -m755 "$BIN" $P/usr/bin/rozpocet
+install -m644 pkg/rozpocet.desktop $P/usr/share/applications/rozpocet.desktop
+install -m644 pkg/icon256.png $P/usr/share/icons/hicolor/256x256/apps/rozpocet.png
+printf 'Package: rozpocet\nVersion: %s\nSection: utils\nPriority: optional\nArchitecture: amd64\nMaintainer: Marek Chromy <marek.chromy@hornbach.com>\nDescription: %s\n Databaze se uklada do ~/.local/share/rozpocet (po instalaci do /usr/bin nelze zapisovat vedle programu).\n' "$DEBV" "$DESC" > pkg/meta/control
+python3 balicky.py deb $P pkg/meta/control "$OUT/rozpocet_${DEBV}_amd64.deb" >/dev/null   # nepotrebuje dpkg
+echo "OK deb: $OUT/rozpocet_${DEBV}_amd64.deb"
 
 # ---------- TAR.GZ (archiv pro Ark / bez instalace)
 NAME="rozpocet-${V}${PRE:+-$PRE}"
@@ -63,51 +59,23 @@ tar -C pkg/tar -czf "$OUT/${NAME}-linux-x86_64.tar.gz" "$NAME"
 echo "OK tar.gz: $OUT/${NAME}-linux-x86_64.tar.gz"
 
 # ---------- ARCH / MANJARO (.pkg.tar.zst)
-ARCHVER="${V}${PRE}"; ARCH_OK=0
+ARCHVER="${V}${PRE}"
 SIZE=$(( $(stat -c %s "$BIN") + $(stat -c %s pkg/icon256.png) + $(stat -c %s pkg/rozpocet.desktop) ))
-if command -v makepkg >/dev/null 2>&1 && [ "$(id -u)" != 0 ]; then
-  A=pkg/arch; rm -rf $A; mkdir -p $A
-  cp "$BIN" $A/rozpocet; cp pkg/rozpocet.desktop pkg/icon256.png $A/
-  cat > $A/PKGBUILD <<EOF
-pkgname=rozpocet
-pkgver=$ARCHVER
-pkgrel=1
-pkgdesc="Rozpocet - sprava prijmu a vydaju"
-arch=('x86_64')
-license=('custom')
-depends=('xcb-util-cursor')
-options=('!strip' '!debug')
-source=('rozpocet' 'rozpocet.desktop' 'icon256.png')
-sha256sums=('SKIP' 'SKIP' 'SKIP')
-package() {
-  install -Dm755 "\$srcdir/rozpocet" "\$pkgdir/usr/bin/rozpocet"
-  install -Dm644 "\$srcdir/rozpocet.desktop" "\$pkgdir/usr/share/applications/rozpocet.desktop"
-  install -Dm644 "\$srcdir/icon256.png" "\$pkgdir/usr/share/icons/hicolor/256x256/apps/rozpocet.png"
-}
-EOF
-  if ( cd $A && PKGDEST="$PWD/../../$OUT" makepkg -f --nodeps --skipinteg --nocheck > ../makepkg.log 2>&1 ); then ARCH_OK=1; else echo "!! makepkg selhal (pkg/makepkg.log), zkousim rucni sestaveni"; tail -8 pkg/makepkg.log; fi
+A=pkg/archroot; mkdir -p $A/usr/bin $A/usr/share/applications $A/usr/share/icons/hicolor/256x256/apps
+install -m755 "$BIN" $A/usr/bin/rozpocet
+install -m644 pkg/rozpocet.desktop $A/usr/share/applications/rozpocet.desktop
+install -m644 pkg/icon256.png $A/usr/share/icons/hicolor/256x256/apps/rozpocet.png
+printf 'pkgname = rozpocet\npkgbase = rozpocet\npkgver = %s-1\npkgdesc = Rozpocet - sprava prijmu a vydaju\nurl = https://github.com/krovak1/rozpocet\nbuilddate = %s\npackager = Marek Chromy\nsize = %s\narch = x86_64\nlicense = custom\ndepend = xcb-util-cursor\n' "$ARCHVER" "$(date +%s)" "$SIZE" > pkg/meta/PKGINFO
+rm -f "$OUT/rozpocet-$ARCHVER-1-x86_64.pkg.tar".*
+if ARCHF="$(python3 balicky.py arch $A pkg/meta/PKGINFO "$OUT/rozpocet-$ARCHVER-1-x86_64.pkg.tar")"; then   # nepotrebuje makepkg ani zstd
+  echo "OK arch/manjaro: $ARCHF"
+else
+  echo "!! balicek pro Arch/Manjaro se nevyrobil (chyba vyse)"; ARCH_FAIL=1
 fi
-if [ "$ARCH_OK" = 0 ]; then
-  # rucne (napr. na Fedore bez makepkg): .PKGINFO + soubory v tar.zst - stejny format, jaky cte pacman -U
-  if command -v zstd >/dev/null 2>&1; then
-    A=pkg/archroot; rm -rf $A; mkdir -p $A/usr/bin $A/usr/share/applications $A/usr/share/icons/hicolor/256x256/apps
-    install -m755 "$BIN" $A/usr/bin/rozpocet
-    install -m644 pkg/rozpocet.desktop $A/usr/share/applications/rozpocet.desktop
-    install -m644 pkg/icon256.png $A/usr/share/icons/hicolor/256x256/apps/rozpocet.png
-    printf 'pkgname = rozpocet\npkgbase = rozpocet\npkgver = %s-1\npkgdesc = Rozpocet - sprava prijmu a vydaju\nurl = \nbuilddate = %s\npackager = Marek Chromy\nsize = %s\narch = x86_64\nlicense = custom\ndepend = xcb-util-cursor\n' "$ARCHVER" "$(date +%s)" "$SIZE" > $A/.PKGINFO
-    ( cd $A && tar --owner=0 --group=0 --numeric-owner -I 'zstd -19 -T0' -cf "../../$OUT/rozpocet-$ARCHVER-1-x86_64.pkg.tar.zst" .PKGINFO usr ) && ARCH_OK=1
-  else
-    echo "!! zstd neni nainstalovan - arch balicek se nevyrobil (Fedora: sudo dnf install zstd)"
-  fi
-fi
-[ "$ARCH_OK" = 1 ] && echo "OK arch/manjaro: $(ls $OUT/*.pkg.tar.zst)" || ARCH_FAIL=1
 
 # ---------- RPM
-RPM_FAIL=0
-if ! command -v rpmbuild >/dev/null 2>&1 && command -v dnf >/dev/null 2>&1 && [ -t 0 ]; then
-  read -rp "rpmbuild chybi. Nainstalovat ho (sudo dnf install -y rpm-build)? [a/N] " ANS
-  case "$ANS" in [aAyY]*) sudo dnf install -y rpm-build || true ;; esac
-fi
+RPM_FAIL=0; RPM_OK=0
+rm -f "$OUT/rozpocet-$V-"*.rpm
 if command -v rpmbuild >/dev/null 2>&1; then
   DATE="$(LC_ALL=C date '+%a %b %d %Y')"
   CHLOG="%changelog
@@ -169,7 +137,6 @@ EOF
     rpmbuild -bb --define "_topdir $R" $R/SPECS/rozpocet.spec > pkg/rpmbuild-$1.log 2>&1
   }
 
-  RPM_OK=0
   for VAR in A B; do
     if try_rpm $VAR; then
       cp pkg/rpm-$VAR/RPMS/*/*.rpm "$OUT/"; RPM_OK=1
@@ -178,10 +145,13 @@ EOF
       echo "!! rpm varianta $VAR selhala (log: pkg/rpmbuild-$VAR.log), konec logu:"; tail -12 pkg/rpmbuild-$VAR.log
     fi
   done
-  [ "$RPM_OK" = 1 ] || { echo "!! rpm se nevyrobil - posli mi pkg/rpmbuild-A.log a pkg/rpmbuild-B.log"; RPM_FAIL=1; }
-else
-  echo "!! rpmbuild neni nainstalovan - rpm se nevyrobil (Fedora: sudo dnf install rpm-build)"
-  RPM_FAIL=1
+fi
+if [ "$RPM_OK" = 0 ]; then   # rpmbuild chybi nebo selhal: rpm se slozi v Pythonu z pripraveneho stromu
+  if python3 balicky.py rpm pkg/archroot "$V-$RPMREL" "$OUT/rozpocet-$V-$RPMREL.x86_64.rpm" >/dev/null; then
+    echo "OK rpm: $OUT/rozpocet-$V-$RPMREL.x86_64.rpm"
+  else
+    echo "!! rpm se nevyrobil (chyba vyse)"; RPM_FAIL=1
+  fi
 fi
 
 echo "Hotovo: $OUT/"; ls -1 "$OUT"
