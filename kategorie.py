@@ -14,7 +14,7 @@ EXPENSE = [
     Cat("pojisteni", "Pojištění", "shield", "#2fa98c", ("pojist",)),
     Cat("sporeni", "Spoření a investice", "trendup", "#17a673", ("spor", "invest", "penz", "akcie", "etf", "krypto")),
     Cat("splatky", "Půjčky a splátky", "card", "#d9534f", ("inkaso", "pujc", "pucj", "klik", "kikca", "credit", "splat", "uver", "dluh")),
-    Cat("zabava", "Zábava a cestování", "play", "#e0689a", ("aqua", "netflix", "kino", "hra", "spotify", "praha", "vylet", "dovolen", "cest", "hbo")),
+    Cat("zabava", "Zábava a cestování", "play", "#e0689a", ("aqua", "netflix", "kino", "hra", "spotify", "sport", "penzion", "praha", "vylet", "dovolen", "cest", "hbo")),
     Cat("darky", "Dárky a svátky", "gift", "#d9a441", ("vanoc", "darek", "darky", "narozk", "svatb", "svatek")),
     Cat("skola", "Škola a vzdělání", "cap", "#36b0c9", ("skol", "kurz", "knih", "maturit")),
     Cat("navyky", "Nikotin a návyky", "smoke", "#7d8696", ("nikotin", "liquid", "cigar", "alkohol", "pivo")),
@@ -41,6 +41,11 @@ def info(key):
     return _BY_KEY.get(key) or _BY_KEY["ostatni"]
 
 
+def valid(kind, key):
+    """Klíč kategorie, pokud pro daný typ existuje, jinak None (určí se podle názvu)."""
+    return key if any(c.key == key for c in cats(kind)) else None
+
+
 def _norm(s):
     s = unicodedata.normalize("NFKD", (s or "").lower())
     return "".join(ch for ch in s if not unicodedata.combining(ch))
@@ -51,11 +56,14 @@ norm = _norm
 
 def detect(kind, name):
     """Odhadne kategorii podle názvu položky (O2, O3… se berou jako telefon)."""
+    kws = [kw for c in cats(kind) for kw in c.kws]
     tokens = re.findall(r"[a-z0-9\-]+", _norm(name))
     for c in cats(kind):
         for kw in c.kws:
-            if any(t.startswith(kw) for t in tokens):
-                return c.key
+            for t in tokens:
+                # přednost má delší klíčové slovo: „vodafone“ není „voda“, „sport“ není „spor(eni)“
+                if t.startswith(kw) and not any(len(k) > len(kw) and k.startswith(kw) and t.startswith(k) for k in kws):
+                    return c.key
     if kind == "expense" and any(re.fullmatch(r"o\d{1,2}", t) for t in tokens):
         return "telefon"
     return DEFAULT[kind]

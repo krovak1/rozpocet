@@ -3,7 +3,7 @@ rem Sestavi dist\Rozpocet.exe a instalator release\Rozpocet-<verze>-setup.exe (N
 rem Potrebuje Python 3 a NSIS (https://nsis.sourceforge.io) - makensis v PATH nebo v Program Files.
 setlocal
 cd /d "%~dp0"
-set "VERSION=1.0.0"
+set "VERSION=1.0.1"
 
 python -m venv .venv
 call .venv\Scripts\activate

@@ -4,7 +4,7 @@ měsíc = dvojice sloupců (název položky, částka), pod výdaji řádky „O
 Vrací stejnou strukturu jako původní HTML (budgetData), takže jde rovnou do DB.import_data()."""
 import re
 
-from db import MONTHS
+from db import MONTHS, num, parse_amount
 from kategorie import norm
 
 
@@ -13,11 +13,7 @@ def _num(v):
         return None
     if isinstance(v, (int, float)):
         return float(v)
-    s = re.sub(r"[ \u00a0]|kč|czk", "", str(v).lower()).replace(",", ".")
-    try:
-        return float(s)
-    except ValueError:
-        return None
+    return parse_amount(str(v))
 
 
 # zjevné překlepy a malá písmena z Excelu sjednotit (jinak by se jedna věc počítala jako dvě položky)
@@ -69,10 +65,10 @@ def read_xlsx(path):
                     md["expenses"].append({"cat": _clean(name, amt), "amt": int(amt) if amt == int(amt) else amt})
                 if est_row:
                     v = _num(ws.cell(est_row, ac).value)
-                    md["estIncome"] = int(v) if v else 0
+                    md["estIncome"] = num(v) if v else 0
                 if real_row:
                     v = _num(ws.cell(real_row, ac).value)
-                    md["realIncome"] = int(v) if v else None
+                    md["realIncome"] = num(v) if v else None
     if not out:
         raise ValueError("V sešitu nejsou listy pojmenované rokem (např. 2025).")
     return out

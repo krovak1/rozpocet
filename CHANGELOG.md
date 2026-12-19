@@ -1,5 +1,34 @@
 # Změny
 
+## 1.0.1 – opravy
+**Data a výpočty**
+- Částky `12.500`, `1.200,50` a `350,-` se čtou správně (dřív 12,5 / chyba / chyba); `inf` a `nan` se odmítnou.
+- Hromadné zadání: „iPhone 15 25000“ už není 1 525 000 Kč, řádky z Excelu smí mít v názvu číslo i čárku.
+- Opakované platby se nezdvojí ani po importu JSON, kopii měsíce, použití šablony nebo ručním zadání stejného názvu.
+- Predikce roku: víc položek stejného jména v měsíci se sčítá (dřív se průměrovaly), berou se jen předchozí roky s daty a opakované platby se nepočítají dvakrát.
+- Koláč v Přehledu: při více než 10 kategoriích sedí „Celkem“ s kartou (zbytek je v „Další“). Vratky už nekazí grafy.
+- Kategorie: Vodafone není Bydlení, sport a penzion nejsou Spoření.
+- CSV má desetinnou čárku (český Excel dělal z 12.5 datum).
+
+**Zálohy a soubory**
+- Mazání starých záloh se už nedotkne ručně uložených kopií databáze ve stejné složce.
+- Obnova ze zálohy nemění vzhled ani složku záloh. Nedostupná složka záloh už nezabrání spuštění.
+- Chyba při ukládání (např. CSV otevřené v Excelu) se ukáže, dřív skončila jen v `chyby.log`.
+- Instalace z tar.gz ukládá data do `~/.local/share/rozpocet` (dřív do `~/.local/bin`); existující data se přestěhují sama.
+
+**Ovládání a vzhled**
+- Opraven pád při překreslení měsíce s PyQt6 6.12 (stránka zůstala neobnovená).
+- Detail měsíce se ve výchozí velikosti okna neořezává vpravo.
+- Kolečko myši nemění odhadovaný příjem. Delete maže jen v tabulce, kde se zmáčkne.
+- Ručně zvolenou kategorii nepřepíše psaní názvu; po přejmenování položky se kategorie hned ukáže správně.
+- Hromadné zadání předvybírá právě otevřený měsíc. Prázdná úprava nemaže „Znovu“.
+- Dialogy mají česká tlačítka. Úzká lišta má ikony na střed a celý letopočet.
+- PDF roku: ikony nepřekrývají částky; hlavička tabulky nezůstane sama dole na stránce.
+
+**Vydávání**
+- `vydat_github` nahraje jen soubory aktuální verze a funguje i ze složky rozbalené ze zipu (naváže na historii na GitHubu).
+- 34 testů (dřív 20).
+
 ## 1.0 – první stabilní verze
 - Bez funkčních změn oproti RC1: seznam měsíců ukazuje jen název a celkové saldo v závorce.
 - Instalátor pro Windows (NSIS, bez administrátora, databáze se při odinstalaci zachová).

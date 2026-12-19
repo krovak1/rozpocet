@@ -1,9 +1,9 @@
-﻿; Instalator Rozpocet (NSIS 3). Sestaveni: makensis /DVERSION=1.0.0 installer.nsi  (viz build_windows.bat)
+﻿; Instalator Rozpocet (NSIS 3). Sestaveni: makensis /DVERSION=1.0.1 installer.nsi  (viz build_windows.bat)
 ; Instaluje jen pro aktualniho uzivatele (bez administratora) do %LOCALAPPDATA%\Programs\Rozpocet,
 ; takze databaze rozpocet.db vznika primo vedle Rozpocet.exe a odinstalace ji NEsmaze.
 Unicode true
 !ifndef VERSION
-  !define VERSION "1.0.0"
+  !define VERSION "1.0.1"
 !endif
 !define APPNAME "Rozpočet"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Rozpocet"

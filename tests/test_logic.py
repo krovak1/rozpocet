@@ -10,7 +10,7 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from db import DB, MONTHS, calc_month, calc_year, parse_bulk  # noqa: E402
+from db import DB, MONTHS, calc_month, calc_year, move_data, parse_amount, parse_bulk  # noqa: E402
 from kategorie import detect  # noqa: E402
 
 SAMPLE = {"2025": {"Leden": {"expenses": [{"cat": "Nájem", "amt": 12000}, {"cat": "Tmobile", "amt": 800}],
@@ -243,6 +243,143 @@ class TestPDF(Base):
             p = Path(self.tmp.name) / f"{mode}.pdf"
             self.assertEqual(export_pdf(self.db, 2025, mode, p, tiny_png, month=1, owner="Test"), pages)
             self.assertGreater(p.stat().st_size, 1000)
+
+
+class TestOpravy101(Base):
+    """Chyby opravené ve verzi 1.0.1."""
+
+    def names(self, y, m):
+        return [(n, a) for _, n, a in self.db.month(y, m)["expenses"]]
+
+    def test_amounts(self):
+        for txt, val in (("12 500", 12500), ("12.500", 12500), ("1.200,50", 1200.5), ("350,-", 350), ("99 Kč", 99), ("12,5", 12.5),
+                         ("12.5", 12.5), ("-300", -300), ("0.125", 0.125), ("inf", None), ("nan", None), ("abc", None), ("", None)):
+            self.assertEqual(parse_amount(txt), val, txt)
+
+    def test_bulk(self):
+        rows, bad = parse_bulk("jídlo 350,-, pivo 50,- Kč\niPhone 15 25000\nnájem 12.500\nByt 2\t500\nJídlo, pití\t1 200,50 Kč\nx\ty")
+        self.assertEqual([(n, a) for _, n, a in rows], [("jídlo", 350), ("pivo", 50), ("iPhone 15", 25000), ("nájem", 12500),
+                                                        ("Byt 2", 500), ("Jídlo, pití", 1200.5)])
+        self.assertEqual(bad, ["x\ty"])
+
+    def test_recurring_not_doubled(self):
+        self.db.add_recurring("expense", "Netflix", 199, None, 1, 2025, 1)
+        self.db.add_recurring("expense", "Pojištění", 500, None, 1, 2025, 1)
+        self.db.add_recurring("expense", "Pojištění", 900, None, 1, 2025, 1)
+        self.assertEqual(self.db.apply_recurring(2025, [4]), (3, 0))
+        self.db.import_data(json.loads(json.dumps(self.db.export_data())))
+        self.assertEqual(self.db.apply_recurring(2025, [4]), (0, 3))   # po importu JSON
+        self.db.update_item(self.db.month(2025, 4)["expenses"][0][0], name="Přejmenováno")
+        self.assertEqual(self.db.apply_recurring(2025, [4]), (0, 3))   # vazba přežila export i přejmenování
+        self.db.add_item(2025, 5, "expense", "pojištění", 500)
+        self.assertEqual(self.db.apply_recurring(2025, [5]), (2, 1))   # ručně zadaná nahradí jen jedno pravidlo
+
+    def test_import_own_export_replaces_rules(self):
+        data = self.db.export_data()
+        self.db.add_recurring("expense", "Netflix", 199, None, 1, 2025, 1)
+        self.db.import_data(data)
+        self.assertEqual(self.db.recurring_list(), [])
+
+    def test_import_rejects_bad_numbers(self):
+        for bad in ({"estIncome": "abc"}, {"realIncome": float("inf")}, {"expenses": [{"cat": "x", "amt": float("nan")}]}):
+            with self.assertRaises(ValueError):
+                self.db.import_data({"2030": {"Leden": bad}})
+        self.assertEqual(self.db.years(), [2025])
+
+    def test_predict(self):
+        self.db.add_item(2025, 2, "expense", "Jídlo", 2000)
+        self.db.ensure_year(2026)                                      # prázdný rok průměr nekazí
+        self.db.add_many(2030, [2], [("expense", "Jídlo", 99999)])     # pozdější rok není „předchozí“
+        self.db.add_recurring("expense", "Nájem", 12000, None, 1, 2025, 1)
+        r = self.db.predict_year(2027, skip_recurring=True)
+        self.assertEqual(r["years_used"], 1)
+        self.assertEqual(self.names(2027, 2), [("Jídlo", 5000)])
+        self.assertEqual(self.names(2027, 1), [("Tmobile", 800)])      # Nájem doplní opakovaná platba
+        self.db.apply_recurring(2027, [1])
+        self.assertEqual([n for n, _ in self.names(2027, 1)].count("Nájem"), 1)
+
+    def test_noop_keeps_redo(self):
+        self.db.add_item(2025, 1, "expense", "X", 1)
+        self.db.undo()
+        self.db.set_real(2025, 1, 32000)
+        self.assertEqual(self.db.redo_label(), "Přidání položky")
+
+    def test_failed_write_rolls_back(self):
+        with self.assertRaises(Exception):
+            self.db.add_many(2025, [1], [("expense", "A", 1), ("expense", "B", None)])
+        self.db.set("x", "1")                                          # commit nesmí uložit polovinu dávky
+        self.assertNotIn(("A", 1), self.names(2025, 1))
+
+    def test_backup_keeps_foreign_files_and_settings(self):
+        d = Path(self.tmp.name) / "zal"
+        d.mkdir()
+        mine = d / "rozpocet_2020-01-01.db"
+        mine.write_text("moje")
+        for i in range(41):
+            (d / f"rozpocet_2021-01-01_{i:06d}_auto.db").write_text("")
+        old = self.db.backup()
+        self.db.set("backup_dir", d)
+        self.db.backup()
+        self.assertTrue(mine.exists())
+        self.assertEqual(len(self.db.backups()), 40)
+        self.db.restore(old)
+        self.assertEqual(self.db.backup_dir(), d)
+        for fn in (self.db.restore, self.db.export_db):
+            with self.assertRaises(ValueError):
+                fn(self.db.path)
+
+    def test_csv_decimal_comma(self):
+        self.db.add_item(2025, 1, "expense", "Káva", 12.5)
+        p = Path(self.tmp.name) / "x.csv"
+        self.db.export_csv(2025, p)
+        self.assertIn("Káva;12,5;", p.read_text(encoding="utf-8-sig"))
+
+    def test_categories(self):
+        for name, cat in (("Vodafone", "telefon"), ("Voda", "bydleni"), ("Sport", "zabava"), ("Spoření", "sporeni"), ("Penzion", "zabava"), ("Penzijko", "sporeni")):
+            self.assertEqual(detect("expense", name), cat, name)
+
+    def test_search_number_in_name(self):
+        self.db.add_item(2025, 1, "expense", "iPhone 15", 25000)
+        self.assertEqual([r["name"] for r in self.db.search("15")], ["iPhone 15"])
+        self.assertEqual([r["name"] for r in self.db.search(">24.000")], ["iPhone 15"])
+
+    def test_move_data(self):
+        a, b = Path(self.tmp.name) / "bin", Path(self.tmp.name) / "share"
+        a.mkdir()
+        self.db.export_db(a / "rozpocet.db")
+        move_data(a, b)
+        self.assertFalse((a / "rozpocet.db").exists())
+        db = DB(b / "rozpocet.db")
+        self.assertEqual(db.years(), [2025])
+        db.close()
+
+
+class TestUI(Base):
+    def test_window(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        try:
+            from PyQt6.QtWidgets import QApplication
+            import rozpocet
+        except ImportError:
+            self.skipTest("PyQt6 není nainstalováno")
+        app = QApplication.instance() or QApplication([])
+        for i in range(14):
+            self.db.add_item(2025, 1, "expense", f"P{i}", 100, rozpocet.cat_list("expense")[i].key)
+        w = rozpocet.MainWindow(self.db)
+        w.show()
+        for width in (1320, 900, 620):
+            w.resize(width, 800)
+            for i in range(7):
+                w.go(i)
+                app.processEvents()
+            for m in (1, 2, 1):
+                w.open_month(m, 2025)                                  # PyQt6 6.12: padalo v CategoryOverview
+        app.processEvents()
+        self.assertEqual(w.prehled.donut.sum_all, sum(a for _, a in self.db.category_group_totals(2025)))
+        t = w.mesice.t_exp
+        t.item(0, 1).setText("Netflix")
+        self.assertEqual(t.cellWidget(0, 2).currentData(), "zabava")
+        w.close()
 
 
 if __name__ == "__main__":

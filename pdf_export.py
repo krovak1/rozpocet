@@ -202,10 +202,15 @@ class Doc:
             self.rrect(x, y_top - h, w, h, 11, fill="#ffffff", stroke=P["border"])
             self.rrect(x, y_top - h + 12, 3.2, h - 24, 1.6, fill=color)
             self.text(x + 14, y_top - 19, label.upper(), 7.5, P["muted"], True)
-            self.text(x + 14, y_top - 42, value, 16.5, color, True)
+            small = n > 3  # čtyři úzké karty: menší ikona vedle popisku, aby nezakrývala částku
+            size, room = 16.5, w - 14 - (8 if small else 44)
+            while size > 8 and pdfmetrics.stringWidth(value, FONT_B, size) > room:
+                size -= 0.5
+            self.text(x + 14, y_top - 42, value, size, color, True)
             if sub:
                 self.text(x + 14, y_top - 56, sub, 7.5, P["muted"])
-            self.img(("chip", icon, color), x + w - 38, y_top - 38, 26)
+            isz = 17 if small else 26
+            self.img(("chip", icon, color), x + w - isz - (7 if small else 12), y_top - isz - (7 if small else 12), isz)
         return y_top - h
 
     def ie_bars(self, y_top, inc, exp, est=False):
@@ -225,6 +230,7 @@ class Doc:
     def cat_block(self, x, y_top, w, title, items, rows=6, cols=1):
         """pruh podílů + legenda s ikonami (ve více sloupcích); vrací spodní y"""
         self.section(x, y_top - 8, title)
+        items = [(k, a) for k, a in items if a > 0]  # vratky (záporné součty) se do podílů nepočítají
         total = sum(a for _, a in items)
         by = y_top - 28
         if total <= 0:
@@ -236,10 +242,11 @@ class Doc:
         segs = [(cat_info(k).color, a) for k, a in shown] + ([("#8a94a3", rest)] if rest > 0 else [])
         gap = 2
         usable = w - gap * (len(segs) - 1)
+        widths = [max(5, usable * a / total) for _, a in segs]
+        k = usable / sum(widths)
         sx = x
-        for cl, a in segs:
-            sw = max(5, usable * a / total)
-            self.rrect(sx, by, sw, 11, 5, fill=cl)
+        for (cl, _), sw in zip(segs, [v * k for v in widths]):
+            self.rrect(sx, by, sw, 11, min(5, sw / 2), fill=cl)
             sx += sw + gap
         top = by - 14
         entries = [(k, cat_info(k).label, a) for k, a in shown] + ([("ostatni", "Další", rest)] if rest > 0 else [])
@@ -279,6 +286,8 @@ class Doc:
             self.c.line(x, y - 18, x + w, y - 18)
             return y - 18
 
+        if y_top - 36 - max(rh, 20) - 24 < avail_bottom:  # hlavička bez řádků by zůstala sama dole na stránce
+            y_top = self.new_page(mini_title)
         y = head(y_top)
         if not rows:
             self.text(x + 8, y - 15, "Žádné položky.", 9, P["muted"])
@@ -352,7 +361,7 @@ def year_page(doc, db, year, use_est):
         lx = W - M - 130 + k * 66
         doc.rrect(lx, y - 9, 8, 8, 2.5, fill=cl)
         doc.text(lx + 12, y - 8, lab, 8, P["text"])
-    top_y, bot_y = y - 26, y - 26 - ch_h
+    bot_y = y - 26 - ch_h
     mx = max([max(per[m]["income"], per[m]["exp"]) for m in range(1, 13)] + [1])
     import math
     raw = mx / 4
@@ -381,7 +390,7 @@ def year_page(doc, db, year, use_est):
     y = bot_y - 42
 
     # --- kategorie: koláč + legenda
-    cats = db.category_group_totals(year, "expense")
+    cats = [(k, a) for k, a in db.category_group_totals(year, "expense") if a > 0]
     total = sum(a for _, a in cats)
     doc.section(M, y - 8, "Výdaje podle kategorií")
     cy, R = y - 28 - 56, 56
@@ -401,7 +410,7 @@ def year_page(doc, db, year, use_est):
         doc.c.setFillColor(col("#ffffff"))
         doc.c.circle(cx, cy, R * 0.60, stroke=0, fill=1)
         doc.text(cx, cy + 2, "CELKEM", 6.8, P["muted"], True, "c")
-        doc.text(cx, cy - 10, money(total), 8.4, P["text"], True, "c")
+        doc.text(cx, cy - 10, money(tot["exp"]), 8.4, P["text"], True, "c")
     lx0 = M + 150
     colw = (W - M - lx0 - 18) / 2
     entries = [(k, cat_info(k).label, a) for k, a in shown] + ([("ostatni", "Další", rest)] if rest > 0 else [])
@@ -420,7 +429,7 @@ def year_page(doc, db, year, use_est):
     doc.section(M, y - 8, "Přehled měsíců")
     y -= 18
     tw = W - 2 * M
-    c_inc, c_exp, c_sal, c_bar = M + 150, M + 245, M + 340, M + 358
+    c_inc, c_exp, c_sal = M + 150, M + 245, M + 340
     doc.text(M + 30, y - 12, "MĚSÍC", 7.3, P["muted"], True)
     doc.text(c_inc + 70, y - 12, "PŘÍJMY", 7.3, P["muted"], True, "r")
     doc.text(c_exp + 70, y - 12, "VÝDAJE", 7.3, P["muted"], True, "r")

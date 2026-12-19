@@ -1,4 +1,4 @@
-# Rozpočet – 1.0 (PyQt6)
+# Rozpočet – 1.0.1 (PyQt6)
 
 Správa příjmů a výdajů: roční přehled, měsíce, kategorie s ikonami, hromadné zadávání, opakované platby, šablony měsíců, hledání, zpět/znovu, export do PDF, zálohy.
 Databáze `rozpocet.db` leží vedle programu (po zabalení vedle exe).
@@ -17,7 +17,7 @@ Další Excel sešity ve stejném formátu jdou nahrát v Nastavení → Import 
   Samotné balení z hotového binárku: `bash package_linux.sh [verze] [pre]`. Potřebuje `rpm-build` a `dpkg`: `sudo dnf install rpm-build dpkg`.
 - **Windows:** `build_windows.bat` sestaví `dist\Rozpocet.exe`, přenosnou kopii a **instalátor NSIS** `release\Rozpocet-<verze>-setup.exe` (potřebuje [NSIS](https://nsis.sourceforge.io)).
   Instalátor se instaluje bez administrátora do `%LOCALAPPDATA%\Programs\Rozpocet`; odinstalace databázi nesmaže.
-- **GitHub:** `vydat_github.bat` (Windows) nebo `vydat_github.sh` (Linux) – commit, tag `v1.0.0` a release se všemi soubory ze složky `release/` a `SHA256SUMS.txt`.
+- **GitHub:** `vydat_github.bat` (Windows) nebo `vydat_github.sh` (Linux) – commit, tag `v1.0.1` a release se všemi soubory ze složky `release/` a `SHA256SUMS.txt`.
   Text vydání je v `RELEASE_NOTES.md`. Osobní data (`*.db`, zálohy, původní HTML) hlídá `.gitignore`.
 - Složka `fonts/` (Noto Sans, SIL OFL) se přibalí kvůli češtině v PDF.
 - Z balíčku nainstalovaný program leží v `/usr/bin`, takže databáze se ukládá do `~/.local/share/rozpocet/`.

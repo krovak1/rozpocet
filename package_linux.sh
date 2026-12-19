@@ -1,11 +1,11 @@
 #!/bin/bash
 # Z dist/Rozpocet vyrobi deb + rpm + arch/manjaro (.pkg.tar.zst) + tar.gz do slozky release/ (stejny postup jako u Dochazky).
 # Pouziti: bash package_linux.sh [verze] [pre]
-#   bash package_linux.sh                 -> ostra verze 1.0.0
-#   bash package_linux.sh 1.0.0 rc1       -> predvydani 1.0.0~rc1
+#   bash package_linux.sh                 -> ostra verze 1.0.1
+#   bash package_linux.sh 1.0.1 rc1       -> predvydani 1.0.1~rc1
 set -e
 cd "$(dirname "$0")"
-V="${1:-1.0.0}"; PRE="${2-}"
+V="${1:-1.0.1}"; PRE="${2-}"
 BIN=dist/Rozpocet
 [ -f "$BIN" ] || { echo "Chybi $BIN - nejdriv spust: bash build_linux.sh"; exit 1; }
 OUT=release; rm -rf pkg; mkdir -p "$OUT" pkg
@@ -24,7 +24,7 @@ Icon=rozpocet
 Type=Application
 Categories=Office;Finance;
 Terminal=false
-StartupWMClass=rozpocet.py
+StartupWMClass=rozpocet
 EOF
 DESC="Rozpocet - sprava prijmu a vydaju (roky, mesice, kategorie, PDF export, zalohy)."
 
@@ -55,7 +55,7 @@ cd "$(dirname "$0")"
 install -Dm755 rozpocet "$HOME/.local/bin/rozpocet"
 install -Dm644 rozpocet.png "$HOME/.local/share/icons/hicolor/256x256/apps/rozpocet.png"
 mkdir -p "$HOME/.local/share/applications"
-printf '[Desktop Entry]\nName=Rozpocet\nGenericName=Prijmy a vydaje\nComment=Sprava prijmu a vydaju\nExec=%s/.local/bin/rozpocet\nIcon=rozpocet\nType=Application\nCategories=Office;Finance;\nTerminal=false\nStartupWMClass=rozpocet.py\n' "$HOME" > "$HOME/.local/share/applications/rozpocet.desktop"
+printf '[Desktop Entry]\nName=Rozpocet\nGenericName=Prijmy a vydaje\nComment=Sprava prijmu a vydaju\nExec=%s/.local/bin/rozpocet\nIcon=rozpocet\nType=Application\nCategories=Office;Finance;\nTerminal=false\nStartupWMClass=rozpocet\n' "$HOME" > "$HOME/.local/share/applications/rozpocet.desktop"
 echo "Hotovo. Spust 'Rozpocet' z nabidky aplikaci. Databaze: ~/.local/share/rozpocet/"
 EOF
 chmod +x "$T/install.sh"
@@ -150,7 +150,7 @@ $HEAD
 mkdir -p %{buildroot}/usr/bin %{buildroot}/usr/share/applications %{buildroot}/usr/share/icons/hicolor/256x256/apps
 install -m755 %{_sourcedir}/rozpocet %{buildroot}/usr/bin/rozpocet
 install -m644 %{_sourcedir}/icon256.png %{buildroot}/usr/share/icons/hicolor/256x256/apps/rozpocet.png
-printf '[Desktop Entry]\nName=Rozpocet\nGenericName=Prijmy a vydaje\nComment=Sprava prijmu a vydaju\nExec=/usr/bin/rozpocet\nIcon=rozpocet\nType=Application\nCategories=Office;Finance;\nTerminal=false\nStartupWMClass=rozpocet.py\n' > %{buildroot}/usr/share/applications/rozpocet.desktop
+printf '[Desktop Entry]\nName=Rozpocet\nGenericName=Prijmy a vydaje\nComment=Sprava prijmu a vydaju\nExec=/usr/bin/rozpocet\nIcon=rozpocet\nType=Application\nCategories=Office;Finance;\nTerminal=false\nStartupWMClass=rozpocet\n' > %{buildroot}/usr/share/applications/rozpocet.desktop
 echo "== obsah buildroot:"; find %{buildroot} -type f
 $FILES
 $CHLOG

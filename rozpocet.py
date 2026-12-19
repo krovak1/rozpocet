@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Rozpočet – alfa 0.1 (PyQt6). Databáze rozpocet.db leží vedle programu."""
+"""Rozpočet (PyQt6). Databáze rozpocet.db leží vedle programu."""
 import math
-import re
+import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QRectF, QSize, QTimer, QUrl, QBuffer, QByteArray, QIODevice, QT_VERSION_STR, PYQT_VERSION_STR
+from PyQt6.QtCore import Qt, QRectF, QSize, QTimer, QUrl, QBuffer, QByteArray, QIODevice, QLibraryInfo, QLocale, QTranslator, QT_VERSION_STR, PYQT_VERSION_STR
 from PyQt6.QtGui import QPainter, QColor, QFont, QPen, QBrush, QShortcut, QKeySequence, QIcon, QDesktopServices
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QFrame, QLabel, QPushButton, QVBoxLayout,
                              QHBoxLayout, QGridLayout, QStackedWidget, QButtonGroup, QComboBox, QScrollArea,
@@ -20,19 +20,11 @@ import ikony  # noqa: F401  (doplní ikony do vzhled.ICONS)
 from ikony import month_pixmap, logo_pixmap, chip_pixmap
 from kategorie import cats as cat_list, info as cat_info, detect as cat_detect
 from vzhled import THEMES, THEME_ORDER, stylesheet, icon, NavButton, hline
-from db import DB, MONTHS, fmt, num, calc_month, calc_year, parse_bulk, app_dir
+from db import DB, DB_NAME, MONTHS, fmt, num, calc_month, calc_year, parse_bulk, parse_amount, app_dir
 
-VERSION = "1.0"
+VERSION = "1.0.1"
 PALETTE = ["#FF6384", "#36A2EB", "#FFCE56", "#4BC0C0", "#9966FF", "#FF9F40", "#FF6B6B", "#4ECDC4", "#45B7D1", "#96CEB4"]
 ALIGN_R = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-
-
-def parse_amount(s):
-    s = re.sub(r"(?i)kč|czk|[ \u00a0]", "", (s or "")).replace(",", ".")
-    try:
-        return float(s)
-    except ValueError:
-        return None
 
 
 def signed(v):
@@ -46,11 +38,13 @@ class DonutChart(QWidget):
 
     def __init__(self, theme):
         super().__init__()
-        self.theme, self.data = theme, []
+        self.theme, self.data, self.sum_all = theme, [], 0
         self.setMinimumHeight(260)
 
     def set_data(self, data):
-        self.data = data
+        """data = [(název, částka, barva)]; záporné součty (vratky) se do koláče nekreslí, ale do „Celkem“ patří."""
+        self.sum_all = sum(x[1] for x in data)
+        self.data = [x for x in data if x[1] > 0]
         self._fit_height()
         self.update()
 
@@ -104,7 +98,7 @@ class DonutChart(QWidget):
         f.setBold(True)
         p.setFont(f)
         p.setPen(QColor(t["text"]))
-        p.drawText(QRectF(ox, cy - 2, side, 22), Qt.AlignmentFlag.AlignCenter, fmt(total))
+        p.drawText(QRectF(ox, cy - 2, side, 22), Qt.AlignmentFlag.AlignCenter, fmt(self.sum_all))
         # legenda
         f.setPixelSize(12)
         f.setBold(False)
@@ -144,7 +138,7 @@ class BarChart(QWidget):
                 self.on_click(idx + 1)
 
     def set_data(self, exp, inc):
-        self.exp, self.inc = exp, inc
+        self.exp, self.inc = [max(0, v) for v in exp], [max(0, v) for v in inc]
         self.update()
 
     @staticmethod
@@ -334,13 +328,43 @@ class NoWheelCombo(QComboBox):
         e.ignore()
 
 
+class NoWheelSpin(QSpinBox):
+    """Kolečko myši nad polem posouvá stránku a nemění částku."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def wheelEvent(self, e):
+        e.ignore()
+
+
+def save_path(parent, title, name, flt, ext):
+    """Dialog Uložit jako; doplní příponu (některé linuxové dialogy ji nepřidají)."""
+    p, _ = QFileDialog.getSaveFileName(parent, title, name, flt)
+    if not p or p.lower().endswith(ext):
+        return p
+    p += ext
+    if Path(p).exists() and QMessageBox.question(
+            parent, "Soubor existuje", f"Soubor {Path(p).name} už existuje. Přepsat?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+        return ""
+    return p
+
+
+def set_cat(combo, key):
+    """Nastaví kategorii; neznámý klíč = poslední položka (Ostatní / Jiný příjem)."""
+    i = combo.findData(key)
+    combo.setCurrentIndex(i if i >= 0 else combo.count() - 1)
+
+
 def make_cat_combo(kind, key):
     cb = NoWheelCombo()
     cb.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
     cb.setIconSize(QSize(22, 22))
     for c in cat_list(kind):
         cb.addItem(QIcon(chip_pixmap(c.icon, c.color, 22)), c.label, c.key)
-    cb.setCurrentIndex(max(0, cb.findData(key)))
+    set_cat(cb, key)
     return cb
 
 
@@ -439,13 +463,13 @@ class PrehledPage(ResponsivePage):
         p1, l1 = make_panel()
         l1.addWidget(self._h3("Výdaje podle kategorií"))
         self.donut = DonutChart(win.theme)
-        l1.addWidget(self.donut)
+        l1.addWidget(self.donut, 1)
         p2, l2 = make_panel()
         l2.addWidget(self._h3("Měsíční přehled"))
         self.bars = BarChart(win.theme)
         self.bars.on_click = lambda m: QTimer.singleShot(0, lambda: win.open_month(m))
         self.bars.setCursor(Qt.CursorShape.PointingHandCursor)
-        l2.addWidget(self.bars)
+        l2.addWidget(self.bars, 1)
         charts.addWidget(p1, 1)
         charts.addWidget(p2, 1)
         lay.addLayout(charts)
@@ -505,8 +529,14 @@ class PrehledPage(ResponsivePage):
             v.setText(txt)
             v.setStyleSheet(f"color:{col};")
             s.setText(sub)
-        self.donut.set_data([(cat_info(k).label, a, cat_info(k).color)
-                             for k, a in w.db.category_group_totals(y, "expense")[:10]])
+        cats = w.db.category_group_totals(y, "expense")
+        top, rest = cats[:9], cats[9:]
+        slices = [(cat_info(k).label, a, cat_info(k).color) for k, a in top]
+        if len(rest) == 1:
+            slices.append((cat_info(rest[0][0]).label, rest[0][1], cat_info(rest[0][0]).color))
+        elif rest:  # zbylé kategorie dohromady, aby součet v koláči seděl s kartou
+            slices.append(("Další", sum(a for _, a in rest), "#8a94a3"))
+        self.donut.set_data(slices)
         self.bars.set_data([per[m]["exp"] for m in range(1, 13)], [per[m]["income"] for m in range(1, 13)])
         tb = self.table
         tb.setRowCount(12)
@@ -561,7 +591,7 @@ class IEBars(QWidget):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(track)
             p.drawRoundedRect(QRectF(x0, y, x1 - x0, bh), 9, 9)
-            fw = (x1 - x0) * val / mx
+            fw = (x1 - x0) * max(0, val) / mx
             if fw > 0:
                 if is_inc and self.est:
                     col.setAlpha(120)
@@ -602,9 +632,10 @@ class CatBar(QWidget):
             return
         gap = 3
         usable = w - gap * (len(self.items) - 1)
+        widths = [max(6.0, usable * v / total) for _, v in self.items]
+        k = usable / sum(widths)  # drobné dílky mají minimální šířku, zbytek se srovná, aby pruh nepřetekl
         x = 0.0
-        for col, v in self.items:
-            sw = max(6.0, usable * v / total)
+        for (col, _), sw in zip(self.items, (x_ * k for x_ in widths)):
             p.setBrush(QColor(col))
             p.drawRoundedRect(QRectF(x, 0, sw, h), 8, 8)
             x += sw + gap
@@ -643,9 +674,11 @@ class CategoryOverview(QWidget):
         self._last = (items, kind)
         while self.grid.count():
             it = self.grid.takeAt(0)
-            if it.widget():
-                it.widget().setParent(None)
-                it.widget().deleteLater()
+            wdg = it.widget()  # po setParent(None) už it.widget() vrací None (PyQt6 6.12)
+            if wdg:
+                wdg.setParent(None)
+                wdg.deleteLater()
+        items = [(k, a) for k, a in items if a > 0]
         total = sum(a for _, a in items)
         entries = [(cat_info(k).label, cat_info(k).icon, cat_info(k).color, a) for k, a in items[:self.limit]]
         rest = sum(a for _, a in items[self.limit:])
@@ -724,6 +757,8 @@ class MonthDelegate(QStyledItemDelegate):
 
 # ====================================================================== stránka: Měsíce
 class MesicePage(ResponsivePage):
+    TOOLS_W = 1180
+
     def __init__(self, win):
         super().__init__()
         self.win = win
@@ -813,7 +848,7 @@ class MesicePage(ResponsivePage):
         g.setHorizontalSpacing(14)
         g.setVerticalSpacing(8)
         g.addWidget(QLabel("Odhadovaný příjem"), 0, 0)
-        self.est = QSpinBox()
+        self.est = NoWheelSpin()
         self.est.setRange(0, 100_000_000)
         self.est.setSingleStep(1000)
         self.est.setSuffix(" Kč")
@@ -848,7 +883,7 @@ class MesicePage(ResponsivePage):
         self.b_copy.clicked.connect(self.copy_prev)
         self.b_delsel = QPushButton("  Smazat vybrané")
         self.b_delsel.setObjectName("tool")
-        self.b_delsel.clicked.connect(self.delete_selected)
+        self.b_delsel.clicked.connect(lambda _=False: self.delete_selected())
         self.b_rec = QPushButton("  Opakované platby")
         self.b_rec.setObjectName("tool")
         self.b_rec.clicked.connect(lambda: win.opakovane.rec.apply_month())
@@ -874,7 +909,7 @@ class MesicePage(ResponsivePage):
         lay.addStretch(1)
 
         for tb in (self.t_exp, self.t_extra):
-            QShortcut(QKeySequence(Qt.Key.Key_Delete), tb, activated=self.delete_selected,
+            QShortcut(QKeySequence(Qt.Key.Key_Delete), tb, activated=lambda tb=tb: self.delete_selected((tb,)),
                       context=Qt.ShortcutContext.WidgetShortcut)
 
     @staticmethod
@@ -893,7 +928,15 @@ class MesicePage(ResponsivePage):
         n.setPlaceholderText(ph)
         combo = make_cat_combo(kind, cat_detect(kind, ""))
         combo.setFixedWidth(210)
-        n.textChanged.connect(lambda txt, c=combo, k=kind: c.setCurrentIndex(max(0, c.findData(cat_detect(k, txt)))))
+        combo.manual = False  # ručně zvolenou kategorii už psaní názvu nepřepíše
+        combo.activated.connect(lambda _i, c=combo: setattr(c, "manual", True))
+
+        def auto(txt, c=combo, k=kind):
+            if not txt:
+                c.manual = False
+            if not c.manual:
+                set_cat(c, cat_detect(k, txt))
+        n.textChanged.connect(auto)
         a = QLineEdit()
         a.setPlaceholderText("Částka")
         a.setFixedWidth(130)
@@ -970,8 +1013,20 @@ class MesicePage(ResponsivePage):
             tb.setColumnWidth(0, 50 if mode != "narrow" else 40)
             tb.setColumnWidth(2, 210 if wide else 170)
             tb.setColumnWidth(3, 130 if mode != "narrow" else 100)
-        for b in (self.b_pdf, self.b_rec, self.b_tpl, self.b_copy, self.b_delsel):
-            icon_only(b, not wide)
+        icon_only(self.b_pdf, not wide)
+        self.fit_tools()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.fit_tools()
+
+    def fit_tools(self):
+        """Popisky tlačítek nad výdaji jen když se vejdou – jinak by se celý detail měsíce ořízl vpravo."""
+        full = self.width() >= self.TOOLS_W
+        for b in (self.b_rec, self.b_tpl, self.b_copy, self.b_delsel):
+            if b.property("compact") != (not full):
+                b.setProperty("compact", not full)
+                icon_only(b, not full)
 
     def fill_items(self, table, rows, kind, cats):
         table.blockSignals(True)
@@ -986,7 +1041,7 @@ class MesicePage(ResponsivePage):
             ic.setIcon(QIcon(chip_pixmap(ci.icon, ci.color, 28)))
             nm = QTableWidgetItem(name)
             nm.setData(Qt.ItemDataRole.UserRole, iid)
-            am = QTableWidgetItem(str(num(amt)))
+            am = QTableWidgetItem(str(num(amt)).replace(".", ","))
             am.setTextAlignment(ALIGN_R)
             table.setItem(r, 0, ic)
             table.setItem(r, 1, nm)
@@ -1003,7 +1058,7 @@ class MesicePage(ResponsivePage):
         self.lbl_month.setText(f"{MONTHS[w.month - 1]} {w.year}")
         self.ico.setPixmap(month_pixmap(w.month, 48))
         self.est.setValue(int(md["est"] or 0))
-        self.real.setText("" if md["real"] is None else str(num(md["real"])))
+        self.real.setText("" if md["real"] is None else str(num(md["real"])).replace(".", ","))
         self._loading = False
         self.fill_items(self.t_exp, md["expenses"], "expense", md["cats"])
         self.fill_items(self.t_extra, md["extras"], "extra", md["cats"])
@@ -1052,6 +1107,8 @@ class MesicePage(ResponsivePage):
             self.win.toast("Skutečný příjem musí být číslo.")
             self.load_month()
             return
+        if v == self.win.db.month(self.win.year, self.win.month)["real"]:
+            return
         self.win.db.set_real(self.win.year, self.win.month, v)
         self.after_change()
 
@@ -1071,6 +1128,7 @@ class MesicePage(ResponsivePage):
         iid = it.data(Qt.ItemDataRole.UserRole)
         if c == 1:
             self.win.db.update_item(iid, name=it.text().strip() or "?")
+            self.sync_row(kind, table, r, iid)
         else:
             v = parse_amount(table.item(r, 3).text())
             if v is None:
@@ -1078,7 +1136,25 @@ class MesicePage(ResponsivePage):
                 self.load_month()
                 return
             self.win.db.update_item(iid, amount=v)
+            self.sync_row(kind, table, r, iid)
         self.after_change()
+
+    def sync_row(self, kind, table, r, iid):
+        """Po úpravě srovná řádek s databází: název, částku a kategorii odhadnutou z nového názvu."""
+        md = self.win.db.month(self.win.year, self.win.month)
+        rec = next((x for x in md["expenses" if kind == "expense" else "extras"] if x[0] == iid), None)
+        if not rec:
+            return
+        ci = cat_info(md["cats"][iid])
+        cb = table.cellWidget(r, 2)
+        table.blockSignals(True)
+        cb.blockSignals(True)
+        table.item(r, 1).setText(rec[1])
+        table.item(r, 3).setText(str(num(rec[2])).replace(".", ","))
+        table.item(r, 0).setIcon(QIcon(chip_pixmap(ci.icon, ci.color, 28)))
+        set_cat(cb, md["cats"][iid])
+        cb.blockSignals(False)
+        table.blockSignals(False)
 
     def add(self, kind):
         n, cb, a = (self.ex_n, self.ex_c, self.ex_a) if kind == "expense" else (self.ex_name, self.ex_cat, self.ex_amt)
@@ -1094,9 +1170,10 @@ class MesicePage(ResponsivePage):
         self.load_month()
         self.after_change()
 
-    def delete_selected(self):
+    def delete_selected(self, tables=None):
+        """Klávesa Delete maže jen v tabulce, kde se zmáčkla; tlačítko ve všech výběrech."""
         ids = []
-        for tb in (self.t_exp, self.t_extra):
+        for tb in tables or (self.t_exp, self.t_extra):
             rows = sorted({i.row() for i in tb.selectedItems()})
             ids += [tb.item(r, 1).data(Qt.ItemDataRole.UserRole) for r in rows]
         if not ids:
@@ -1172,9 +1249,11 @@ class HromadnePage(ResponsivePage):
         lr.addWidget(section("Do měsíců"))
         grid = QGridLayout()
         self.checks = []
+        self.touched = False  # dokud si měsíce nevybereš sám, drží se otevřeného měsíce
         for i, m in enumerate(MONTHS):
             cb = QCheckBox(m)
             cb.toggled.connect(self.preview)
+            cb.clicked.connect(lambda _=False: setattr(self, "touched", True))
             self.checks.append(cb)
             grid.addWidget(cb, i // 2, i % 2)
         lr.addLayout(grid)
@@ -1184,7 +1263,7 @@ class HromadnePage(ResponsivePage):
                           ("Od vybraného", lambda: self.set_months(range(self.win.month, 13)))):
             b = QPushButton(label)
             b.setObjectName("tool")
-            b.clicked.connect(fn)
+            b.clicked.connect(lambda _=False, fn=fn: (setattr(self, "touched", True), fn()))
             quick.addWidget(b)
         lr.addLayout(quick)
         lr.addStretch(1)
@@ -1220,7 +1299,7 @@ class HromadnePage(ResponsivePage):
     def refresh(self):
         self.sub.setText(f"Rok {self.win.year}: napiš nebo vlož víc výdajů najednou a přidej je do vybraných měsíců.")
         self.btn.setIcon(icon("plus", "#ffffff"))
-        if not any(cb.isChecked() for cb in self.checks):
+        if not self.touched:
             self.set_months([self.win.month])
         self.preview()
 
@@ -1448,7 +1527,7 @@ class RecurringDialog(QDialog):
             self.kind.setCurrentIndex(max(0, self.kind.findData(rule["kind"])))
             self.fill_cats(rule["category"] or cat_detect(rule["kind"], rule["name"]))
             self.name.setText(rule["name"])
-            self.amount.setText(str(num(rule["amount"])))
+            self.amount.setText(str(num(rule["amount"])).replace(".", ","))
             self.every.setCurrentIndex(max(0, self.every.findData(rule["every"])))
             self.sy.setValue(rule["sy"])
             self.sm.setCurrentIndex(rule["sm"] - 1)
@@ -1459,6 +1538,9 @@ class RecurringDialog(QDialog):
             self.active.setChecked(bool(rule["active"]))
         else:
             self.ey.setValue(max(win.year, now.year))
+        self.manual_cat = bool(rule and rule["category"])
+        self.cat.activated.connect(lambda _i: setattr(self, "manual_cat", True))
+        self.kind.currentIndexChanged.connect(lambda _i: setattr(self, "manual_cat", False))
         self.kind.currentIndexChanged.connect(lambda _i: self.fill_cats(cat_detect(self.kind.currentData(), self.name.text())))
         self.name.textChanged.connect(self.auto_cat)
         self.has_end.toggled.connect(self.sync_end)
@@ -1469,10 +1551,11 @@ class RecurringDialog(QDialog):
         self.cat.clear()
         for c in cat_list(kind):
             self.cat.addItem(QIcon(chip_pixmap(c.icon, c.color, 22)), c.label, c.key)
-        self.cat.setCurrentIndex(max(0, self.cat.findData(key)))
+        set_cat(self.cat, key)
 
     def auto_cat(self, txt):
-        self.cat.setCurrentIndex(max(0, self.cat.findData(cat_detect(self.kind.currentData(), txt))))
+        if not self.manual_cat:
+            set_cat(self.cat, cat_detect(self.kind.currentData(), txt))
 
     def sync_end(self):
         on = self.has_end.isChecked()
@@ -2078,7 +2161,7 @@ class ExportPage(ResponsivePage):
             folder.mkdir(parents=True, exist_ok=True)
         except OSError:
             folder = Path.home()
-        path, _ = QFileDialog.getSaveFileName(self, "Uložit PDF", str(folder / name), "PDF (*.pdf)")
+        path = save_path(self, "Uložit PDF", str(folder / name), "PDF (*.pdf)", ".pdf")
         if not path:
             return
         owner = self.owner.text().strip()
@@ -2357,7 +2440,7 @@ class MainWindow(QMainWindow):
         for wdg in (self.brand_box, self.year_lbl, self.ver):
             wdg.setVisible(not compact)
         self.year_box.setMaximumWidth(60 if compact else 16777215)
-        self.year_box.setStyleSheet("padding: 6px 2px 6px 6px;" if compact else "")
+        self.year_box.setStyleSheet("QComboBox { padding: 6px 0px 6px 6px; } QComboBox::drop-down { width: 14px; }" if compact else "")
         for nb in self.navs:
             nb.set_compact(compact)
         self.urow.setDirection(QBoxLayout.Direction.TopToBottom if compact else QBoxLayout.Direction.LeftToRight)
@@ -2475,7 +2558,7 @@ class MainWindow(QMainWindow):
             return
         predict, rec = dlg.predict.isChecked(), dlg.rec.isChecked()
         if predict:
-            r = self.db.predict_year(y)
+            r = self.db.predict_year(y, skip_recurring=rec)
         else:
             self.db.ensure_year(y)
             r = None
@@ -2499,24 +2582,37 @@ class MainWindow(QMainWindow):
         if QMessageBox.question(self, "Smazat rok", f"Opravdu smazat celý rok {self.year}? Tuto akci nejde vrátit zpět.",
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
-        self.db.backup(tag="pred-smazanim")
+        try:
+            self.db.backup(tag="pred-smazanim")
+        except (OSError, sqlite3.Error) as e:
+            QMessageBox.critical(self, "Záloha selhala", f"Rok se nesmazal, protože se nepodařilo vytvořit zálohu.\n\n{e}")
+            return
         self.db.delete_year(self.year)
         self.year = max(self.db.years())
         self.refresh_all()
         self.toast("Rok smazán (záloha databáze je ve složce zalohy).")
 
+    def _save(self, p, writer):
+        """Uloží soubor a chybu ukáže (typicky CSV otevřené v Excelu nebo plný disk)."""
+        if not p:
+            return
+        try:
+            writer(p)
+        except (OSError, ValueError, sqlite3.Error) as e:
+            QMessageBox.critical(self, "Uložení selhalo", f"Soubor se nepodařilo uložit. Nemáš ho otevřený v jiném programu?\n\n{e}")
+            return
+        self.toast(f"Uloženo do {p}")
+
     def export_json(self):
         import json
-        p, _ = QFileDialog.getSaveFileName(self, "Export JSON", f"rozpocet_export_{datetime.now():%Y-%m-%d}.json", "JSON (*.json)")
-        if p:
-            Path(p).write_text(json.dumps(self.db.export_data(), ensure_ascii=False, indent=2), encoding="utf-8")
-            self.toast(f"Exportováno do {p}")
+        self._save(save_path(self, "Export JSON", f"rozpocet_export_{datetime.now():%Y-%m-%d}.json", "JSON (*.json)", ".json"),
+                   lambda p: Path(p).write_text(json.dumps(self.db.export_data(), ensure_ascii=False, indent=2), encoding="utf-8"))
 
     def import_json(self):
         import json
         p, _ = QFileDialog.getOpenFileName(self, "Import JSON", "", "JSON (*.json)")
         if p:
-            self._import(lambda: json.loads(Path(p).read_text(encoding="utf-8")))
+            self._import(lambda: json.loads(Path(p).read_text(encoding="utf-8-sig")))
 
     def import_html(self):
         p, _ = QFileDialog.getOpenFileName(self, "Původní HTML rozpočet", "", "HTML (*.html *.htm)")
@@ -2557,21 +2653,17 @@ class MainWindow(QMainWindow):
         self._import(load)
 
     def export_csv(self):
-        p, _ = QFileDialog.getSaveFileName(self, "Export CSV", f"rozpocet_{self.year}.csv", "CSV (*.csv)")
-        if p:
-            self.db.export_csv(self.year, p, self.use_est)
-            self.toast(f"Exportováno do {p}")
+        self._save(save_path(self, "Export CSV", f"rozpocet_{self.year}.csv", "CSV (*.csv)", ".csv"),
+                   lambda p: self.db.export_csv(self.year, p, self.use_est))
 
     def export_db(self):
-        p, _ = QFileDialog.getSaveFileName(self, "Uložit kopii databáze", f"rozpocet_{datetime.now():%Y-%m-%d}.db", "Databáze (*.db)")
-        if p:
-            self.db.export_db(p)
-            self.toast(f"Databáze uložena do {p}")
+        self._save(save_path(self, "Uložit kopii databáze", f"rozpocet_{datetime.now():%Y-%m-%d}.db", "Databáze (*.db)", ".db"),
+                   self.db.export_db)
 
     def backup_now(self):
         try:
             dst = self.db.backup(tag="rucne")
-        except OSError as e:
+        except (OSError, sqlite3.Error) as e:
             QMessageBox.critical(self, "Záloha selhala", str(e))
             return
         self.toast(f"Záloha uložena: {dst}")
@@ -2597,7 +2689,11 @@ class MainWindow(QMainWindow):
 
     def open_backup_dir(self):
         d = self.db.backup_dir()
-        d.mkdir(parents=True, exist_ok=True)
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            QMessageBox.critical(self, "Složka není dostupná", str(e))
+            return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(d)))
 
     def change_backup_dir(self):
@@ -2620,22 +2716,39 @@ def _excepthook(etype, value, tb):
             f.write(f"--- {datetime.now():%Y-%m-%d %H:%M:%S}\n{txt}\n")
     except OSError:
         pass
+    win = next((w for w in QApplication.topLevelWidgets() if isinstance(w, MainWindow)), None) if QApplication.instance() else None
+    if win:  # ať je vidět, že se něco nepovedlo
+        win.toast(f"Něco se nepovedlo ({etype.__name__}). Podrobnosti jsou v souboru chyby.log.")
 
 
 def main():
     sys.excepthook = _excepthook  # bez toho PyQt6 při jakékoli výjimce v události celý program zabije (abort)
     app = QApplication(sys.argv)
     app.setApplicationName("Rozpočet")
+    QLocale.setDefault(QLocale(QLocale.Language.Czech, QLocale.Country.Czechia))
+    tr = QTranslator(app)  # česká tlačítka Ano / Ne v dialozích
+    if tr.load("qtbase_cs", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+        app.installTranslator(tr)
     app.setDesktopFileName("rozpocet")  # Wayland: spáruje okno s rozpocet.desktop a ikonou
     app.setWindowIcon(QIcon(logo_pixmap(THEMES["mussel"], 128)))
-    db = DB()
+    try:
+        db = DB()
+    except (OSError, sqlite3.Error) as e:
+        QMessageBox.critical(None, "Rozpočet", f"Databázi se nepodařilo otevřít:\n{app_dir() / DB_NAME}\n\n{e}\n\n"
+                             f"Zálohy bývají ve složce:\n{app_dir() / 'zalohy'}")
+        sys.exit(1)
+    backup_err = None
     try:
         db.auto_backup()
-    except OSError:
-        pass
+    except (OSError, sqlite3.Error) as e:  # např. nepřipojený síťový disk – program se musí spustit i tak
+        backup_err = e
     win = MainWindow(db)
     win.show()
-    sys.exit(app.exec())
+    if backup_err:
+        win.toast(f"Automatická záloha se nepovedla: {backup_err}")
+    code = app.exec()
+    db.close()
+    sys.exit(code)
 
 
 if __name__ == "__main__":

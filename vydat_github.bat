@@ -10,8 +10,8 @@ setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
 
 rem ----- NASTAVENI -----
-set "VERSION=1.0.0"
-set "REPO="
+set "VERSION=1.0.1"
+set "REPO=krovak1/rozpocet"
 set "VIDITELNOST=private"
 rem  REPO ve tvaru uzivatel/rozpocet (prazdne = zepta se). VIDITELNOST: private nebo public
 rem ---------------------
@@ -48,12 +48,12 @@ echo.
 echo Soubory ve slozce release\:
 set "ASSETS="
 set "MISSING="
-call :najdi "release\*.deb" "deb - Debian, Ubuntu" 1
-call :najdi "release\*.rpm" "rpm - Fedora, openSUSE" 1
-call :najdi "release\*.pkg.tar.zst" "pkg.tar.zst - Arch, Manjaro" 1
-call :najdi "release\*linux-x86_64.tar.gz" "tar.gz pro Ark" 1
-call :najdi "release\*-setup.exe" "exe instalator NSIS" 1
-call :najdi "release\*windows-x64.exe" "exe prenosna verze" 0
+call :najdi "release\rozpocet_%VERSION%*.deb" "deb - Debian, Ubuntu" 1
+call :najdi "release\rozpocet-%VERSION%-*.rpm" "rpm - Fedora, openSUSE" 1
+call :najdi "release\rozpocet-%VERSION%*.pkg.tar.zst" "pkg.tar.zst - Arch, Manjaro" 1
+call :najdi "release\rozpocet-%VERSION%*linux-x86_64.tar.gz" "tar.gz pro Ark" 1
+call :najdi "release\Rozpocet-%VERSION%*-setup.exe" "exe instalator NSIS" 1
+call :najdi "release\Rozpocet-%VERSION%*windows-x64.exe" "exe prenosna verze" 0
 if defined MISSING (
   echo.
   choice /c AN /m "Nekterym souborum chybi. Pokracovat i tak (A/N)"
@@ -65,11 +65,17 @@ if not defined ASSETS (
 )
 
 rem ----- kontrolni soucty -----
-powershell -NoProfile -Command "Get-ChildItem 'release' -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $_.Name } | Set-Content -Encoding ascii 'release\SHA256SUMS.txt'"
+powershell -NoProfile -Command "Get-ChildItem 'release' -File | Where-Object { $_.Name -like '*%VERSION%*' } | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $_.Name } | Set-Content -Encoding ascii 'release\SHA256SUMS.txt'"
 set ASSETS=!ASSETS! "release\SHA256SUMS.txt"
 
 rem ----- git: repozitar a commit -----
-if not exist ".git" git init -b main >nul
+if exist ".git" goto gitok
+rem slozka rozbalena ze zipu: navazat na to, co uz na GitHubu je
+git init -b main >nul
+git remote add origin "https://github.com/%REPO%.git"
+git fetch -q origin main >nul 2>&1
+if not errorlevel 1 git reset -q --soft FETCH_HEAD
+:gitok
 set "GITMAIL="
 for /f "delims=" %%A in ('git config user.email') do set "GITMAIL=%%A"
 if not defined GITMAIL (
@@ -90,7 +96,7 @@ rem ----- GitHub repozitar -----
 gh repo view "%REPO%" >nul 2>&1
 if errorlevel 1 (
   echo Zakladam repozitar %REPO% ^(%VIDITELNOST%^)...
-  gh repo create "%REPO%" --%VIDITELNOST% --source=. --remote=origin
+  gh repo create "%REPO%" --%VIDITELNOST%
   if errorlevel 1 exit /b 1
 )
 git remote get-url origin >nul 2>&1

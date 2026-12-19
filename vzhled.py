@@ -41,9 +41,11 @@ THEMES["mussel"]["palette"] = ["#3d4a8f", "#7b5aa6", "#5b8bd0", "#17876a", "#d9a
 
 def _asset(name, color):
     body = {"chev": '<path d="M6 9l6 6 6-6" fill="none" stroke="{c}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+            "up": '<path d="M6 15l6-6 6 6" fill="none" stroke="{c}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
             "check": '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="{c}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>'
             }[name].replace("{c}", color)
-    d = os.path.join(tempfile.gettempdir(), "rozpocet-ui")
+    uid = os.getuid() if hasattr(os, "getuid") else ""  # /tmp je společný pro všechny uživatele
+    d = os.path.join(tempfile.gettempdir(), f"rozpocet-ui{uid}")
     os.makedirs(d, exist_ok=True)
     path = os.path.join(d, f"{name}_{color.strip('#')}.svg")
     if not os.path.exists(path):
@@ -53,9 +55,15 @@ def _asset(name, color):
 
 
 def stylesheet(t):
-    chev, check = _asset("chev", t["muted"]), _asset("check", "#ffffff")
+    chev, check, up = _asset("chev", t["muted"]), _asset("check", "#ffffff"), _asset("up", t["muted"])
     extra = f"""
 QComboBox::down-arrow {{ image: url("{chev}"); width: 12px; height: 12px; }}
+QSpinBox {{ padding-right: 24px; }}
+QSpinBox::up-button, QSpinBox::down-button {{ subcontrol-origin: border; width: 22px; border: none; background: transparent; }}
+QSpinBox::up-button {{ subcontrol-position: top right; }}
+QSpinBox::down-button {{ subcontrol-position: bottom right; }}
+QSpinBox::up-arrow {{ image: url("{up}"); width: 10px; height: 10px; }}
+QSpinBox::down-arrow {{ image: url("{chev}"); width: 10px; height: 10px; }}
 QCheckBox::indicator:checked, QTableView::indicator:checked {{ image: url("{check}"); }}
 """
     if t.get("nacre"):
@@ -235,7 +243,7 @@ class NavButton(QPushButton):
         self.setIcon(icon(self.icon_name, t["accent"] if on else t["muted"], 20))
         self.setIconSize(QSize(20, 20))
         self.setStyleSheet(
-            f"QPushButton{{text-align:left;padding-left:{pad}px;border:none;border-radius:10px;"
+            f"QPushButton{{text-align:{'center' if self.compact else 'left'};padding:8px {0 if self.compact else 16}px 8px {pad}px;border:none;border-radius:10px;"
             f"background:{bg if on else 'transparent'};color:{t['text'] if on else t['muted']};"
             f"font-weight:{'700' if on else '600'};font-size:13.5px;}}"
             f"QPushButton:hover{{background:{t['hover']};color:{t['text']};}}")
